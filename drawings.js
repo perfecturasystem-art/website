@@ -1,5 +1,9 @@
 /* Animated drawings: pipes along the page, building site, boiler house. No text for readers here. */
 class Drawings {
+/* shared time of the flow in all pipes, so a glint passes from one drawing to the next */
+clk = 0; clkAt = 0;
+beat(now) { const d = (now - this.clkAt) / 1000; if (d > 0) { this.clk += Math.min(0.05, d); this.clkAt = now; } return this.clk; }
+
 startPipes(run, layer) {
 const ICE = '#D6F7FF', TAU = Math.PI * 2, sys = window.matchMedia('(prefers-reduced-motion: reduce)'), self = this, mq = { get matches() { return sys.matches && !self.force; } };
 let raf = 0, dead = false, paused = false, seen = true, last = 0, off = 0, lines = [], tm = 0, key = '', flow = null;
@@ -80,7 +84,7 @@ const paint = () => {
 if (!flow || !lines.length) return; const r = run.getBoundingClientRect(), k = r.width / run.offsetWidth || 1, top = -r.top / k - 200, bot = ((window.innerHeight || 800) - r.top) / k + 200;
 lines.forEach((p, j) => { const n = p.length - 1; let a = 0; while (a < n && p[a][1] < top) a++; let b = n; while (b > a && p[b][1] > bot) b--; const d = b > a ? D(p.slice(a, b + 1)) : 'M-99 -99'; flow.forEach((e) => { if (+e.dataset.f !== j) return; e.setAttribute('d', d); if (e.dataset.l) e.setAttribute('stroke-dashoffset', f(a * 10 + (j === 2 ? -off : off) + e.dataset.l / 2 + j * 137)); }); });
 };
-const tick = (now) => { raf = 0; const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; off = (off + dt * 100) % 500; paint(); kick(); };
+const tick = (now) => { raf = 0; last = now; off = (this.beat(now) * 100) % 500; paint(); kick(); };
 const kick = () => { if (!raf && !dead && seen && !paused && !mq.matches) { raf = requestAnimationFrame(tick); } };
 const onScroll = () => { if (mq.matches || paused) paint(); else { if (!raf) last = performance.now(); kick(); } };
 const later = () => { clearTimeout(tm); tm = setTimeout(build, 120); };
@@ -100,9 +104,14 @@ const quad = (q) => { g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); g.lineTo(q[4],
 const line = (pts, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); };
 const sparks = [], puffs = [];
 const size = () => { const r = cv.getBoundingClientRect(), k = Math.min(2, window.devicePixelRatio || 1); const w = Math.max(320, Math.min(W, Math.round((cv.offsetWidth || r.width) * k))); if (cv.width !== w) { cv.width = w; cv.height = Math.round(w * H / W); } };
+/* first part of a line, measured by length, so the front moves evenly */
+const len = (pts) => { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return l; };
+const cut = (pts, u) => { if (u >= 1) return pts; let left = len(pts) * u; const out = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l >= left) { const f = l ? left / l : 0; out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); break; } out.push(b); left -= l; } return out; };
+const upTo = (pts, x, y) => { let n = 0, m = 1e9; pts.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < m) { m = d; n = i; } }); return len(pts.slice(0, n + 1)); };
+const bump = (v) => Math.sin(Math.PI * clamp(v));
 const flow = (pts, c, off, reach, wd) => {
 if (reach <= 0) return;
-const n = Math.max(2, Math.ceil(pts.length * reach)), part = pts.slice(0, n), P = 800, u = ((off % P) + P) % P;
+const part = cut(pts, reach), P = 800, u = ((off % P) + P) % P;
 g.lineCap = 'butt'; g.setLineDash([]); line(part, `rgba(${c},0.42)`, wd * 1.5); line(part, `rgba(${c},0.12)`, wd * 3.4);
 [210, 180, 150, 120, 90, 60, 30].forEach((l) => { g.setLineDash([l, P - l]); g.lineDashOffset = l / 2 - u; line(part, `rgba(${c},0.115)`, wd * 1.5); }); g.setLineDash([]);
 };
@@ -204,7 +213,10 @@ for (let n = 0; n < 7; n++) { const X = 2095 + n * 46; for (let i = 0; i < 5; i+
 if (stg) { const n = c < 11 ? 0 : c < 18 ? 1 : c < 28 ? 2 : c < 33 ? 3 : c < 41 ? 4 : 5; if (stg.dataset.s !== String(n)) stg.dataset.s = n; }
 };
 const stg = document.querySelector('.stg');
+const trA = D.drop[0].concat(D.trench[0].filter((p) => p[0] > 794)), trB = D.drop[1].concat(D.trench[1].filter((p) => p[0] > 767)), WAT = '143,227,196';
+const IN = len(D.sub[2]) + 5, hoL = IN + len(trA), icL = IN + len(trB), waT = 657.6, waL = len(D.trench[2]), caL = len(D.trench[3]), waB = upTo(D.trench[2], D.fw[0][0], D.fw[0][1]), caB = upTo(D.trench[3], D.fc[0][0], D.fc[0][1]), caR = caB + len(D.fc);
 const draw = (T, dt) => {
+const F0 = this.clk * 160;
 size();
 dig(T); crew(T);
 const c0 = T % CY, t = c0 < 12 ? c0 + CY : c0, k = cv.width / W;
@@ -212,44 +224,44 @@ g.setTransform(k, 0, 0, k, 0, 0); g.globalCompositeOperation = 'source-over'; g.
 const fade = 1 - seg(t, 66, 68);
 if (cloud && cloud.complete && cloud.naturalWidth) { g.globalAlpha = 0.45; const x = ((T * 9) % (W + 1700)) - 1500; g.drawImage(cloud, x + 900 > W + 200 ? x + 900 - W - 1700 : x + 900, 60, 1500, 320); g.globalAlpha = 0.42; const y = ((T * 6 + 1300) % (W + 1700)) - 1500; g.drawImage(cloud, y, 250, 1150, 245); g.globalAlpha = 1; }
 D.stars.forEach((s, i) => { g.fillStyle = `rgba(214,247,255,${(0.16 + 0.3 * Math.max(0, Math.sin(T * 0.9 * s[2] + i * 2.1))) * s[2]})`; g.fillRect(s[0], s[1], 2.4, 2.4); });
-const tr = seg(t, 28, 33), up = seg(t, 33, 40.5);
-const b = [[], [], [], []];
+const tr = seg(t, 27.5, 33), up = ease(seg(t, 32.6, 40.5));
+const b = [[], [], [], [], [], [], [], [], [], [], [], []];
 D.win.forEach((w, i) => {
 let a;
-if (w[2] === 0) { const on = seg(up * 1.18 - w[1] * 1.55, 0, 0.05); a = on * (rnd(i + 3) < 0.72 ? 1 : 0.12) * fade; }
+if (w[2] === 0) { const on = ease(seg(up * 1.18 - w[1] * 1.55, 0, 0.07)); a = on * (rnd(i + 3) < 0.72 ? 1 : 0.12) * fade; }
 else { a = Math.sin(T * 0.16 + rnd(i) * TAU) > -0.55 ? 1 : 0; a *= 0.55 + 0.4 * rnd(i + 9); }
-if (a > 0.02) b[Math.min(3, Math.floor(a * 3.99))].push(w[0]);
+if (a > 0.02) b[Math.min(11, Math.floor(a * 11.99))].push(w[0]);
 });
-[0.10, 0.26, 0.42, 0.66].forEach((a, i) => { if (!b[i].length) return; g.fillStyle = `rgba(${WARM},${a})`; g.beginPath(); b[i].forEach(quad); g.fill(); });
+b.forEach((x, i) => { const a = 0.05 + 0.61 * (i + 1) / 12; if (!b[i].length) return; g.fillStyle = `rgba(${WARM},${a})`; g.beginPath(); b[i].forEach(quad); g.fill(); });
 if (up > 0) glow(1870, 900, 520, WARM, 0.09 * up * fade);
-const trA = D.drop[0].concat(D.trench[0].filter((p) => p[0] > 794)), trB = D.drop[1].concat(D.trench[1].filter((p) => p[0] > 767)), WAT = '143,227,196';
+flow(D.trench[3], WARM, F0, 1, 2.6); flow(D.trench[2], WAT, F0 + waT, 1, 4.4);
 g.globalAlpha = Math.max(0.0001, fade);
-flow(D.trench[3], WARM, T * 160, 1, 2.6); flow(D.trench[2], WAT, T * 160, 1, 4.4); flow(trA, HOT, T * 160, ease(tr), 5); flow(trB, ICE, -T * 160, ease(tr), 5);
+flow(trA, HOT, F0 - IN, ease(tr), 5); flow(trB, ICE, -F0 - IN, ease(tr), 5);
 const cols = [HOT, ICE, '150,232,196', '190,214,255'];
-D.risers.forEach((r, i) => { const y = r[1] + (r[2] - r[1]) * up; if (up > 0) { flow([[r[0], r[1]], [r[0], y]], cols[i], (i % 2 ? -1 : 1) * T * 40, 1, 3.4); if (up < 1) glow(r[0], y, 60, cols[i], 0.5); } });
+D.risers.forEach((r, i) => { const y = r[1] + (r[2] - r[1]) * up; if (up > 0) { flow([[r[0], r[1]], [r[0], y]], cols[i], [F0 - hoL, -F0 - icL, F0 + waT - waL, F0 - caL][i], 1, 3.4); glow(r[0], y, 60, cols[i], 0.5 * Math.min(1, bump(up) * 3)); } });
 D.floors.forEach((f, i) => { const u = seg(up * (D.floors.length + 2) - i, 0, 1.4); if (u <= 0 || i > D.floors.length - 3) return; const m = f[2], l = f[0], r = f[1]; line([m, [m[0] + (l[0] - m[0]) * u, m[1] + (l[1] - m[1]) * u]], `rgba(${HOT},0.55)`, 2.4); line([m, [m[0] + (r[0] - m[0]) * u, m[1] + (r[1] - m[1]) * u]], `rgba(${ICE},0.5)`, 2.4); });
-if (tr > 0 && tr < 1) { const p = trA[Math.min(trA.length - 1, Math.floor(ease(tr) * trA.length))]; glow(p[0], p[1], 90, HOT, 0.6); }
+if (tr > 0 && tr < 1) { const p = cut(trA, ease(tr)).pop(); glow(p[0], p[1], 90, HOT, 0.6 * Math.min(1, bump(tr) * 3)); }
 g.globalAlpha = 1;
-if (D.sub) { [HOT, ICE, HOT, ICE].forEach((c, i) => flow(D.sub[i], c, (i % 2 ? -1 : 1) * T * 160, 1, i > 1 ? 3.4 : 4.4));
+if (D.sub) { [HOT, ICE, HOT, ICE].forEach((c, i) => flow(D.sub[i], c, [F0 + 219.2, 438.4 - F0, F0, -F0][i], 1, i > 1 ? 3.4 : 4.4));
 D.pumps.forEach((p, i) => { glow(p[0], p[1], 34, ICE, 0.32); for (let j = 0; j < 4; j++) { const a = T * 6.5 + i * 0.8 + j * TAU / 4; line([[p[0] + Math.cos(a) * 2, p[1] + Math.sin(a) * 2], [p[0] + Math.cos(a + 0.35) * p[2] * 0.8, p[1] + Math.sin(a + 0.35) * p[2] * 0.8]], 'rgba(214,247,255,0.95)', 2.2); } });
 const cx = D.screen[0] - 26, cy = D.screen[1] + 3; for (let i = 0; i < 6; i++) { const on = Math.sin(T * (2.2 + i * 0.7) + i * 2) > -0.2; if (on) { const c = ['120,240,170', '255,110,90', WARM][i % 3]; g.fillStyle = `rgba(${c},0.95)`; g.beginPath(); g.arc(cx + (i % 3) * 8.6, cy + Math.floor(i / 3) * 10, 2.4, 0, TAU); g.fill(); } } }
 const hum = 0.75 + 0.25 * Math.sin(T * 3);
 glow(370, 1350, 330, HOT, 0.13 * hum); if (D.screen) { g.fillStyle = `rgba(${ICE},${0.45 + 0.2 * hum})`; g.beginPath(); quad(D.screen); g.fill(); glow(D.screen[0] + 12, D.screen[1] + 10, 46, ICE, 0.4); }
 D.lamps.forEach((l) => { glow(l[0], l[1], l[2] * 5.5, WARM, 0.62); const h = l[2] * 8.6, q = g.createLinearGradient(0, l[1], 0, l[1] + h); q.addColorStop(0, `rgba(${WARM},0.20)`); q.addColorStop(1, `rgba(${WARM},0)`); g.fillStyle = q; g.beginPath(); g.moveTo(l[0] - 8, l[1]); g.lineTo(l[0] + 8, l[1]); g.lineTo(l[0] + h * 0.42, l[1] + h); g.lineTo(l[0] - h * 0.42, l[1] + h); g.fill(); });
-{ const F = D.fnt, on = seg(t, 37, 40) * fade, pw = ease(seg(t, 41, 44.4)) * (1 - ease(seg(t, 66, 67.4))), WH = '226,246,255', S = F.s, o = F.o;
-g.globalAlpha = Math.max(0.0001, fade); flow(D.fw, WAT, T * 160, on ? 1 : 0, 4); flow(D.fc, WARM, T * 160, on ? 1 : 0, 2.4); if (t > 38.5) flow(D.fr, WARM, T * 160, seg(t, 38.5, 41.5), 2.2); g.globalAlpha = 1;
-D.plamps.forEach((l, i) => { const st = 39 + [2, 1.4, 0.2, 2.6, 3.2, 0.7, 2.3][i % 7], z = t - st, fl = z < 0 ? 0 : z < 0.5 ? (Math.sin(z * 60) > 0 ? 0.9 : 0.25) : 1, a = fl * fade; if (a <= 0) return; g.fillStyle = `rgba(${WARM},${0.95 * a})`; g.fillRect(l[0] - 5.5, l[1] - 6, 11, 13); glow(l[0], l[1], 92, WARM, 0.75 * a); g.save(); g.translate(l[0], l[2]); g.scale(1, 0.24); glow(0, 0, 120, WARM, 0.36 * a); g.restore(); });
-if (pw > 0.01) { g.lineCap = 'round';
+{ const F = D.fnt, down = 1 - ease(seg(t, 63.5, 67.6)), pw = ease(seg(t, 40, 45.4)) * down, p2 = ease(seg(t, 41.2, 46)) * down, p3 = ease(seg(t, 42.6, 46)) * down, WH = '226,246,255', S = F.s, o = F.o;
+g.globalAlpha = Math.max(0.0001, fade); flow(D.fw, WAT, F0 + waT - waB, ease(seg(t, 36.8, 40.2)), 4); { const q = ease(seg(t, 36, 41.4)), L0 = len(D.fc), L1 = len(D.fr), s = q * (L0 + L1); flow(D.fc, WARM, F0 - caB, clamp(s / L0), 2.4); flow(D.fr, WARM, F0 - caR, clamp((s - L0) / L1), 2.2); } g.globalAlpha = 1;
+D.plamps.forEach((l, i) => { const st = 39 + [2, 1.4, 0.2, 2.6, 3.2, 0.7, 2.3][i % 7], z = t - st, a = ease(seg(z, 0, 1.6)) * fade; if (a <= 0) return; g.fillStyle = `rgba(${WARM},${0.95 * a})`; g.fillRect(l[0] - 5.5, l[1] - 6, 11, 13); glow(l[0], l[1], 92, WARM, 0.75 * a); g.save(); g.translate(l[0], l[2]); g.scale(1, 0.24); glow(0, 0, 120, WARM, 0.36 * a); g.restore(); });
+if (pw > 0.0005) { g.lineCap = 'round';
 g.save(); g.translate(o[0], o[1]); g.scale(1, F.ry / F.rx); glow(0, 0, F.rx * 1.25, ICE, 0.55 * pw); g.restore(); glow(o[0], o[1] - 5 * S, 9 * S, ICE, 0.2 * pw);
-const jet = (x0, y0, x1, y1, h, n, sd, wd, al) => { const top = Math.max(1, h * pw), up1 = Math.sqrt(2 * top), dn1 = Math.sqrt(2 * Math.max(1, top + y1 - y0)), D1 = up1 + dn1, at = (q) => { const z = q * D1; return [x0 + (x1 - x0) * q * Math.min(1, 0.3 + 0.7 * pw), y0 - up1 * z + z * z / 2]; };
+const jet = (x0, y0, x1, y2, h, n, sd, wd, a0, p) => { if (p <= 0) return; const al = a0 * ease(clamp(p * 2.2)), y1 = y0 + (y2 - y0) * ease(clamp(p * 1.8)), top = Math.max(0.5, h * p), up1 = Math.sqrt(2 * top), dn1 = Math.sqrt(2 * Math.max(1, top + y1 - y0)), D1 = up1 + dn1, at = (q) => { const z = q * D1; return [x0 + (x1 - x0) * q * (0.25 + 0.75 * p), y0 - up1 * z + z * z / 2]; };
 const body = []; for (let i = 0; i <= 18; i++) body.push(at(i / 18)); line(body, `rgba(${ICE},${0.3 * al})`, wd * 2.2); line(body, `rgba(${WH},${0.34 * al})`, wd);
 for (let i = 0; i < n; i++) { const q0 = (T * 0.62 + (i + rnd(sd + i)) / n) % 1, a = at(q0), b2 = at(Math.min(1, q0 + 0.05)), jx = (rnd(sd * 3 + i) - 0.5) * 7 * q0; line([[a[0] + jx, a[1]], [b2[0] + jx, b2[1]]], `rgba(${WH},${0.85 * al})`, wd * (0.7 + 0.5 * rnd(i + sd))); } };
-for (let i = 0; i < 14; i++) { const an = (i + 0.5) / 14 * TAU, c1 = Math.cos(an), s1 = Math.sin(an); if (s1 > 0) continue; jet(o[0] + c1 * F.rx * 0.93, o[1] + s1 * F.ry * 0.93, o[0] + c1 * F.rx * 0.45, o[1] + s1 * F.ry * 0.45, 4.6 * S, 6, i * 11, 1.8, 0.6); }
+for (let i = 0; i < 14; i++) { const an = (i + 0.5) / 14 * TAU, c1 = Math.cos(an), s1 = Math.sin(an); if (s1 > 0) continue; jet(o[0] + c1 * F.rx * 0.93, o[1] + s1 * F.ry * 0.93, o[0] + c1 * F.rx * 0.45, o[1] + s1 * F.ry * 0.45, 4.6 * S, 6, i * 11, 1.8, 0.6, p2); }
 const A = F.b2, B = F.b1;
-for (let i = 0; i < 9; i++) { const d = (i - 4) / 4; jet(A[0], A[1] - 2, A[0] + d * 2.6 * S, B[1], (10.5 - Math.abs(d) * 2.6 + 0.5 * Math.sin(T * 1.3)) * S, 11, 200 + i * 17, 2.2, 0.9); }
-[[A, B[1]], [B, o[1]]].forEach(([w, yb], m) => { for (let i = 0; i < 22; i++) { const an = Math.PI * (i + 0.5) / 22, x = w[0] + w[2] * Math.cos(an), y = w[1] + w[3] * Math.sin(an), hh = (yb + (m ? F.ry * 0.3 : 3) * Math.sin(an) - y) * Math.min(1, pw * 1.4), f = (T * 1.5 + rnd(i + m * 40)) % 1; line([[x, y], [x + Math.cos(an) * 5, y + hh]], `rgba(${ICE},${0.34 * pw})`, 2); line([[x + Math.cos(an) * 5 * f, y + hh * f], [x + Math.cos(an) * 5 * f, y + hh * Math.min(1, f + 0.22)]], `rgba(${WH},${0.8 * pw})`, 1.8); } });
-for (let i = 0; i < 14; i++) { const an = i / 14 * TAU, c1 = Math.cos(an), s1 = Math.sin(an); if (s1 <= 0) continue; jet(o[0] + c1 * F.rx * 0.93, o[1] + s1 * F.ry * 0.93, o[0] + c1 * F.rx * 0.45, o[1] + s1 * F.ry * 0.45, 4.6 * S, 7, i * 13 + 5, 2, 0.85); }
-for (let i = 0; i < 7; i++) { const f = (T * 0.55 + i / 7) % 1, an = rnd(i + Math.floor(T * 0.55 + i / 7) * 7) * TAU, rr = 0.35 + 0.4 * rnd(i + 5); g.strokeStyle = `rgba(${WH},${0.5 * (1 - f) * pw})`; g.lineWidth = 1.3; g.beginPath(); g.ellipse(o[0] + Math.cos(an) * F.rx * rr, o[1] + Math.sin(an) * F.ry * rr, 3 + f * 17, 1 + f * 4, 0, 0, TAU); g.stroke(); } } }
+for (let i = 0; i < 9; i++) { const d = (i - 4) / 4; jet(A[0], A[1] - 2, A[0] + d * 2.6 * S, B[1], (10.5 - Math.abs(d) * 2.6 + 0.5 * Math.sin(T * 1.3)) * S, 11, 200 + i * 17, 2.2, 0.9, pw); }
+[[A, B[1]], [B, o[1]]].forEach(([w, yb], m) => { for (let i = 0; i < 22; i++) { const an = Math.PI * (i + 0.5) / 22, x = w[0] + w[2] * Math.cos(an), y = w[1] + w[3] * Math.sin(an), hh = (yb + (m ? F.ry * 0.3 : 3) * Math.sin(an) - y) * p3, f = (T * 1.5 + rnd(i + m * 40)) % 1; line([[x, y], [x + Math.cos(an) * 5, y + hh]], `rgba(${ICE},${0.34 * p3})`, 2); line([[x + Math.cos(an) * 5 * f, y + hh * f], [x + Math.cos(an) * 5 * f, y + hh * Math.min(1, f + 0.22)]], `rgba(${WH},${0.8 * p3})`, 1.8); } });
+for (let i = 0; i < 14; i++) { const an = i / 14 * TAU, c1 = Math.cos(an), s1 = Math.sin(an); if (s1 <= 0) continue; jet(o[0] + c1 * F.rx * 0.93, o[1] + s1 * F.ry * 0.93, o[0] + c1 * F.rx * 0.45, o[1] + s1 * F.ry * 0.45, 4.6 * S, 7, i * 13 + 5, 2, 0.85, p2); }
+for (let i = 0; i < 7; i++) { const f = (T * 0.55 + i / 7) % 1, an = rnd(i + Math.floor(T * 0.55 + i / 7) * 7) * TAU, rr = 0.35 + 0.4 * rnd(i + 5); g.strokeStyle = `rgba(${WH},${0.5 * (1 - f) * Math.min(1, f * 5) * p2})`; g.lineWidth = 1.3; g.beginPath(); g.ellipse(o[0] + Math.cos(an) * F.rx * rr, o[1] + Math.sin(an) * F.ry * rr, 3 + f * 17, 1 + f * 4, 0, 0, TAU); g.stroke(); } } }
 D.beacons.forEach((p, i) => { const a = Math.pow(Math.max(0, Math.sin(T * 1.9 + i * 0.4)), 6); g.fillStyle = `rgba(255,92,80,${0.35 + 0.65 * a})`; g.beginPath(); g.arc(p[0], p[1], 4, 0, TAU); g.fill(); glow(p[0], p[1], 54, '255,84,72', 0.75 * a); });
 const hx = truckAt(T) + 118, hy = 1505, hb = g.createLinearGradient(hx, 0, hx + 200, 0); hb.addColorStop(0, `rgba(${WARM},0.55)`); hb.addColorStop(1, `rgba(${WARM},0)`); g.fillStyle = hb; g.beginPath(); g.moveTo(hx, hy - 4); g.lineTo(hx + 200, hy - 26); g.lineTo(hx + 200, hy + 48); g.lineTo(hx, hy + 5); g.fill(); glow(hx, hy, 60, WARM, 0.8);
 glow(D.exlight[0], D.exlight[1], 130, WARM, 0.42); glow(D.cab[0], D.cab[1], 60, WARM, 0.5);
@@ -264,7 +276,8 @@ for (let i = puffs.length - 1; i >= 0; i--) { const p = puffs[i]; p[2] += dt; if
 };
 const sys = window.matchMedia('(prefers-reduced-motion: reduce)'), self = this, mq = { get matches() { return sys.matches && !self.force; } };
 let raf = 0, last = 0, T = 45, seen = true, paused = false, dead = false;
-const tick = (n) => { raf = 0; if (dead) return; const d = (n - last) / 1000; if (d >= 0.03) { last = n; const dt = Math.min(0.08, d); T += dt; draw(T, dt); } run(); };
+let cost = 9, slow = true;
+const tick = (n) => { raf = 0; if (dead) return; this.beat(n); const d = (n - last) / 1000; if (d >= (slow ? 0.03 : 0.012)) { last = n; const dt = Math.min(0.08, d); T += dt; const t0 = performance.now(); draw(T, dt); cost += (performance.now() - t0 - cost) * 0.05; if (slow ? cost < 5 : cost > 8) slow = !slow; } run(); };
 const run = () => { if (!raf && !dead && seen && !paused && !mq.matches) raf = requestAnimationFrame(tick); };
 const still = () => { cancelAnimationFrame(raf); raf = 0; draw(47, 0); };
 const onMq = () => (mq.matches ? still() : run());
